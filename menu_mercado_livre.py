@@ -9,7 +9,7 @@ client = MongoClient(uri, server_api=ServerApi('1'))
 db = client.mercado_livre
 
 
-# =================================================================================
+# =============== USUÁRIO (nome, email, cpf, enderecos[], favoritos[{titulo, preco}]) ===============
 def create_usuario():
     #Insert
     mycol = db.usuario
@@ -85,12 +85,12 @@ def delete_usuario(nome):
     print("Deletando o usuário ", mydoc)
 
 def add_favorito(nome, titulo):
-    produto = db.produto.find_one({"titulo": titulo})
-    if not produto:
-        print("Produto não encontrado.")
+    try:
+        preco = float(input("Preço do produto: ").replace(",", "."))
+    except ValueError:
+        print("Preço inválido.")
         return
-    fav = {"titulo": produto["titulo"], "preco": produto["preco"],
-           "vendedor": produto["vendedor"]["nome"]}
+    fav = {"titulo": titulo, "preco": preco}
     r = db.usuario.update_one(
         {"nome": nome, "favoritos.titulo": {"$ne": titulo}},
         {"$push": {"favoritos": fav}})
@@ -107,20 +107,16 @@ def read_favoritos(nome):
         return
     print("Favoritos de", nome)
     for p in usuario.get("favoritos", []):
-        print(p["titulo"], p["preco"], "- vendedor:", p["vendedor"])
+        print(p["titulo"], p["preco"])
 
-# =====================================================================
+
+# =============== VENDEDOR (nome) ===============
 def create_vendedor():
     #Insert
     mycol = db.vendedor
     print("\nInserindo um novo vendedor")
-    nome_usuario = input("Nome do usuário dono da conta: ")
-    usuario = db.usuario.find_one({"nome": nome_usuario})
-    if not usuario:
-        print("Usuário não encontrado.")
-        return
     nome = input("Nome do vendedor: ")
-    mydoc = {"nome": nome, "usuario": {"nome": usuario["nome"], "email": usuario["email"]}}
+    mydoc = {"nome": nome}
     x = mycol.insert_one(mydoc)
     print("Documento inserido com ID ", x.inserted_id)
 
@@ -133,7 +129,7 @@ def read_vendedor(nome):
     else:
         mydoc = mycol.find({"nome": nome})
     for x in mydoc:
-        print(x["nome"], "- dono:", x["usuario"]["nome"])
+        print(x["nome"])
 
 def update_vendedor(nome):
     #Update
@@ -157,23 +153,18 @@ def delete_vendedor(nome):
     print("Deletando o vendedor ", mydoc)
 
 
-# ===================================================================================
+# =============== PRODUTO (titulo, preco) ===============
 def create_produto():
     #Insert
     mycol = db.produto
     print("\nInserindo um novo produto")
-    nome_vendedor = input("Nome do vendedor: ")
-    vendedor = db.vendedor.find_one({"nome": nome_vendedor})
-    if not vendedor:
-        print("Vendedor não encontrado.")
-        return
     titulo = input("Digite o produto a ser criado: ")
     try:
         preco = float(input("Digite o preço do produto: ").replace(",", "."))
     except ValueError:
         print("Preço inválido.")
         return
-    mydoc = {"titulo": titulo, "preco": preco, "vendedor": {"nome": vendedor["nome"]}}
+    mydoc = {"titulo": titulo, "preco": preco}
     x = mycol.insert_one(mydoc)
     print("Documento inserido com ID ", x.inserted_id)
 
@@ -186,7 +177,7 @@ def read_produto(titulo):
     else:
         mydoc = mycol.find({"titulo": titulo})
     for x in mydoc:
-        print(x["titulo"], x["preco"], "- vendedor:", x["vendedor"]["nome"])
+        print(x["titulo"], x["preco"])
 
 def update_produto(titulo):
     #Update
@@ -219,35 +210,23 @@ def delete_produto(titulo):
     print("Deletando o produto ", mydoc)
 
 
-# =========================================================================================
+# =============== COMPRA (comprador{nome}, vendedor{nome}, data_pedido, status, valor_total, itens[]) ===============
 def create_compra():
     #Insert
     mycol = db.compra
     print("\nInserindo uma nova compra")
     nome_comprador = input("Nome do comprador: ")
-    comprador = db.usuario.find_one({"nome": nome_comprador})
-    if not comprador:
-        print("Usuário não encontrado.")
-        return
+    nome_vendedor = input("Nome do vendedor: ")
     key = 1
     itens = []
     while (key != 'N'):
         titulo = input("Título do produto: ")
-        produto = db.produto.find_one({"titulo": titulo})
-        if produto:
-            try:
-                qtd = int(input("Quantidade: "))
-                item = {
-                    "titulo": produto["titulo"],
-                    "quantidade": qtd,
-                    "preco_unitario": produto["preco"],
-                    "vendedor": produto["vendedor"]["nome"]
-                }
-                itens.append(item)
-            except ValueError:
-                print("Quantidade inválida.")
-        else:
-            print("Produto não encontrado.")
+        try:
+            qtd = int(input("Quantidade: "))
+            preco = float(input("Preço unitário: ").replace(",", "."))
+            itens.append({"titulo": titulo, "quantidade": qtd, "preco_unitario": preco})
+        except ValueError:
+            print("Valor inválido, item ignorado.")
         key = input("Adicionar outro item (S/N)? ").upper()
     if not itens:
         print("Compra sem itens, cancelada.")
@@ -256,8 +235,8 @@ def create_compra():
     for i in itens:
         valor_total = valor_total + i["quantidade"] * i["preco_unitario"]
     mydoc = {
-        "comprador": {"nome": comprador["nome"], "email": comprador["email"], "cpf": comprador["cpf"]},
-        "endereco_entrega": comprador["enderecos"][0] if comprador.get("enderecos") else None,
+        "comprador": {"nome": nome_comprador},
+        "vendedor": {"nome": nome_vendedor},
         "data_pedido": date.today().isoformat(),
         "status": "Pendente",
         "valor_total": round(valor_total, 2),
@@ -276,7 +255,7 @@ def read_compra(status):
         mydoc = mycol.find({"status": status})
     for x in mydoc:
         print("\nID:", x["_id"])
-        print(x["data_pedido"], x["status"], x["valor_total"], "- comprador:", x["comprador"]["nome"])
+        print(x["data_pedido"], x["status"], x["valor_total"], "- comprador:", x["comprador"]["nome"], "- vendedor:", x["vendedor"]["nome"])
         for i in x["itens"]:
             print("   ", i["quantidade"], "x", i["titulo"], i["preco_unitario"])
 
